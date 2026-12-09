@@ -28,12 +28,14 @@ mobile app).
 On this repository's GitHub page choose **Use this template**, then **Create a
 new repository**, and make it **Private**.
 
-You want a copy of your own for two reasons. Your preferences are saved into
-it. And a session runs the code in the repository with your login within
-reach, so it should be code that changes only when you change it.
+You want a copy of your own because a session runs the code in the
+repository with your login within reach. It should be code that changes only
+when you change it. Nothing of yours has to go into the copy: your login and
+your preferences are both kept in the environment.
 
-A fork works too and is easier to keep up to date, but a fork of a public
-repository is public, and so is the preferences file in it.
+A fork works too and is easier to keep up to date. A fork of a public
+repository is public, which matters only if you choose to commit your
+preferences to it.
 
 ### 2. Let Claude see it
 
@@ -52,7 +54,7 @@ in:
 | Network access | **Limited** |
 | Allowed domains | `barrysbootcamp.marianatek.com` |
 | Allow package managers | checked, as it is by default |
-| Environment variables | `BARRYS_EMAIL=you@example.com` and `BARRYS_PASSWORD=…`, one per line |
+| Environment variables | `BARRYS_EMAIL=you@example.com` and `BARRYS_PASSWORD=…`, one per line. A third line, `BARRYS_PREFS=…`, comes later, from your first session |
 | Setup script | empty |
 
 That one domain is Barry's booking system, and it is all the CLI talks to.
@@ -73,9 +75,9 @@ answers, and what your preferences are.
 The first time, Claude offers to set up your preferences: your home studio,
 any others you go to, where in the room you like to start, and your usual
 times. It looks each of them up at Barry's as you go, so you choose from real
-studios and real spots. Then it asks to save them to your repository. Merge
-the pull request it leads you to, and every later session starts already
-knowing them.
+studios and real spots. Then it gives you one line, `BARRYS_PREFS=…`, to add
+to the environment's variables beside your login. Every session started after
+that already knows them, and nothing is committed anywhere.
 
 After that, ask in plain words:
 
@@ -98,8 +100,9 @@ After that, ask in plain words:
   why, and it goes ahead only if you then say to.
 - Your preferences decide what it suggests and which spot it tries first.
   They are never taken as a yes.
-- It does not print your login, and it changes nothing in the repository
-  except `preferences.json`.
+- It does not print your login.
+- It changes nothing in the repository. The one file it writes,
+  `preferences.json`, is ignored by git and is committed only if you ask.
 
 These are instructions that Claude follows, not a lock. A cloud session does
 not stop to ask you before each command it runs, so they are the only check
@@ -133,13 +136,14 @@ What you are trusting is Anthropic with the environment, Claude to follow
 | "Barry's API does not answer from here" | Add `barrysbootcamp.marianatek.com` to the environment's allowed domains. |
 | "login failed: …" | Barry's refused the email and password. Check them on barrys.com. A password with quotes, spaces, `#` or `$` in it may need quoting, as in a `.env` file. |
 | "building ./barrys failed" | Most likely the session's Go is older than `go.mod` asks for and could not fetch a newer one. Check **Allow package managers**. |
-| Claude asks for your preferences again in every session | The preferences never reached your repository's default branch. Merge the pull request from the session that set them up. |
+| Claude asks for your preferences again in every session | The `BARRYS_PREFS` line is not in the environment's variables. Set them up once more, or ask for "the line for my preferences", and add it. It takes effect in sessions started afterwards. |
+| "$BARRYS_PREFS: its value …" | The line was cut short or changed when it was pasted. Ask Claude for it again and replace the whole line. |
 
 ## Preferences
 
-`preferences.json`, at the top of your copy, is what you usually want, so that
-nobody has to ask each time. Claude writes it with you, and it is plain enough
-to edit by hand. `preferences.example.json` is a complete one:
+Your preferences are what you usually want, so that nobody has to ask each
+time. Claude writes them with you. They are one small JSON document, plain
+enough to edit by hand, and `preferences.example.json` is a complete one:
 
 ```json
 {
@@ -164,15 +168,56 @@ to edit by hand. `preferences.example.json` is a complete one:
 
 Every field is optional. A field the program does not know, or a value it
 cannot use, is an error. It stops every command except `prefs` and
-`-list-locations` until the file is fixed: a half-read file would send you to
-the wrong studio or the wrong spot without a word. `barrys prefs` prints the file as the program understands it, and
-`barrys prefs -check` also compares its studios with Barry's own list.
+`-list-locations` until it is fixed: half-read preferences would send you to
+the wrong studio or the wrong spot without a word. `barrys prefs` prints them
+as the program understands them, and `barrys prefs -check` also compares
+their studios with Barry's own list.
 
-**How `start` is used.** When `book` or `change-spot` is not given `-spot`, it
-takes the first entry of `start` that has a free spot. A spot type means that
-type's lowest-numbered free spot. An entry that matches nothing in the room is
-skipped, so one list serves every studio you go to as long as it ends with
-types. A dry run prints the choice, and why, before anything is booked:
+### Where they are kept
+
+In one of two places. The program uses the first it finds.
+
+1. **`preferences.json`**, in the current directory or beside the program.
+   On your own machine this is all you need. Git ignores the file.
+2. **The `BARRYS_PREFS` environment variable**, which holds the same document
+   on one line. This is how preferences last between cloud sessions. A cloud
+   session's machine is thrown away afterwards, files and all, and the
+   environment's variables are what the next one starts with.
+
+In a cloud session the two work together. Claude writes `preferences.json`,
+checks it, and runs `barrys prefs -env`, which prints the line:
+
+```
+BARRYS_PREFS=eyJob21lX3N0dWRpbyI6eyJpZCI6Ijk1OTUiLCJuYW1lIjoiV2VzdCBIb2xse…
+```
+
+You add that line to the environment's variables: the environment selector,
+the settings icon beside your environment, **Environment variables**, then
+**Save changes**. Sessions started after that begin with your preferences.
+To change one later, tell Claude. It gives you a new line to put in place of
+the old one.
+
+The line is the JSON document in base64. A document like this is full of
+quotes, spaces and apostrophes, which a `.env`-style field gives meanings of
+its own, and letters and digits come through untouched. It is encoding, not
+encryption: `barrys prefs` shows what is in it. The bare JSON works in the
+variable too, for instance when you export it yourself in a shell.
+
+If you would rather keep the file in a repository of your own, add it with
+`git add -f preferences.json` and commit it. A session started from that
+repository reads the file, and the file wins over the variable.
+
+**Who can read them:** in the environment, anyone who can use the
+environment, the same as your login. In a repository, anyone who can see it.
+They hold your studio and your habits, and no login.
+
+### How `start` is used
+
+When `book` or `change-spot` is not given `-spot`, it takes the first entry of
+`start` that has a free spot. A spot type means that type's lowest-numbered
+free spot. An entry that matches nothing in the room is skipped, so one list
+serves every studio you go to as long as it ends with types. A dry run prints
+the choice, and why, before anything is booked:
 
 ```
 Spot       T-14 (Treadmill) — preference 2 of 4 (T-14)
@@ -181,13 +226,6 @@ Spot       T-14 (Treadmill) — preference 2 of 4 (T-14)
 If nothing on the list is free it takes the first free spot in the room,
 treadmills first, and that line says so instead. The names of spot types are
 whatever `barrys spots -class <id>` prints for a class at your studio.
-
-**Where it is read from:** the file named by `BARRYS_PREFS` if that is set,
-else `preferences.json` in the current directory, else beside the program.
-
-**Who can read it:** anyone who can see your repository. It holds your studio
-and your habits and no login. Keep the repository private if you would rather
-those stay yours.
 
 ## The CLI
 
@@ -214,7 +252,8 @@ barrys book -class 1234567 -dry-run          validate everything, book nothing
 barrys book -class 1234567 -spot T-20        book
 barrys change-spot -class 1234567 -spot T-2  move an existing booking to another spot
 barrys cancel -reservation 7654321           cancel (or -class <id> to look the reservation up)
-barrys prefs [-check]                        the preferences file as understood
+barrys prefs [-check]                        your preferences as understood
+barrys prefs -env                            the same, as one line for an environment's variables
 barrys probe [-json]                         live check of every read-only and dry-run path
 ```
 
@@ -313,10 +352,10 @@ git fetch https://github.com/davefinster/barrys main
 git merge --allow-unrelated-histories -X theirs FETCH_HEAD
 ```
 
-That takes this repository's version of every file it has and leaves your
-`preferences.json` alone. Read what changed before you push it: this is the
-code that handles your login. A fork is updated with GitHub's **Sync fork**
-instead.
+That takes this repository's version of every file it has, and leaves a
+`preferences.json` you have committed alone. Read what changed before you
+push it: this is the code that handles your login. A fork is updated with
+GitHub's **Sync fork** instead.
 
 ## API notes
 

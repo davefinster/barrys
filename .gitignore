@@ -1,6 +1,11 @@
 # The locally built binary.
 /barrys
 
+# Your preferences. They are kept out of git unless you choose otherwise:
+# `git add -f preferences.json` is how to keep them in a repository of your
+# own. README.md, "Preferences", has the other way, which needs no commit.
+/preferences.json
+
 # Claude Code: only what a session needs from the repository is tracked: the
 # shared settings, the hooks they run and the skills. settings.local.json and
 # everything else in there stays out of git.

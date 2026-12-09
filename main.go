@@ -18,7 +18,7 @@ func main() {
 	var (
 		date     = flag.String("date", "", "start date YYYY-MM-DD (default: today)")
 		days     = flag.Int("days", 1, "number of days to fetch starting at -date")
-		location = flag.String("location", "", "comma-separated location IDs (default: home_studio in preferences.json)")
+		location = flag.String("location", "", "comma-separated location IDs (default: the home studio in your preferences)")
 		region   = flag.String("region", "", "region ID (all locations in the region; overrides -location)")
 		// The environment is read after parsing, never as a flag default: -h
 		// prints every default, and would print the password with them.
@@ -31,13 +31,14 @@ func main() {
 		verbose  = flag.Bool("v", false, "verbose logging to stderr")
 
 		classID  = flag.String("class", "", "class ID (shown by the schedule and -json output)")
-		spotName = flag.String("spot", "", "book/change-spot: spot name such as T-9 or DF-26 (default: the first free one in preferences.json's \"start\" list, else the first free spot)")
+		spotName = flag.String("spot", "", "book/change-spot: spot name such as T-9 or DF-26 (default: the first free one in your preferences' \"start\" list, else the first free spot)")
 		resType  = flag.String("type", "standard", "book: reservation type: standard, standby or waitlist")
 		resID    = flag.String("reservation", "", "cancel/change-spot: reservation ID (see 'barrys reservations')")
 		dryRun   = flag.Bool("dry-run", false, "book/change-spot: validate everything but write nothing")
 		force    = flag.Bool("force", false, "cancel: proceed even when it is a penalty (late) cancel")
 		all      = flag.Bool("all", false, "credits: include expired, used-up and inactive entries")
 		check    = flag.Bool("check", false, "prefs: also check the studios against Barry's own list")
+		envLine  = flag.Bool("env", false, "prefs: print the preferences as one BARRYS_PREFS=… line, to keep in an environment's variables")
 	)
 	flag.Usage = func() {
 		fmt.Fprintf(os.Stderr, `barrys — Barry's class schedule, spot availability & booking (unofficial)
@@ -54,12 +55,12 @@ Commands:
   credits        show memberships & class credits   barrys credits [-all]
   buy            packages & memberships for sale    barrys buy [-location <id>] [-all]
   recommend      cheapest way to pay for your cadence, from attendance history
-  prefs          show preferences.json as understood   barrys prefs [-check] [-json]
+  prefs          show your preferences as understood   barrys prefs [-check] [-env] [-json]
   probe          live health check of every read-only & dry-run path   barrys probe [-json]
 
 Schedule examples:
   barrys -list-locations                 every studio, with location and region IDs
-  barrys                                 today at your home studio (preferences.json)
+  barrys                                 today at your home studio (from your preferences)
   barrys -location <id>,<id>             today at those studios
   barrys -date 2026-08-07 -days 3        three days starting Aug 7
   barrys -region <id>                    every studio in a region
@@ -69,9 +70,10 @@ The schedule works without login. Everything about your account needs
 BARRYS_EMAIL and BARRYS_PASSWORD in the environment, or a previously cached
 login in ~/.config/barrys/token.json.
 
-preferences.json holds your home studio and where you like to start a class.
-It is read from $BARRYS_PREFS, else the current directory, else beside this
-program. See README.md.
+Your preferences are your home studio and where you like to start a class.
+They are read from preferences.json, in the current directory or beside this
+program, else from the BARRYS_PREFS environment variable, which holds the
+same thing on one line (barrys prefs -env prints it). See README.md.
 
 Flags:
 `)
@@ -97,8 +99,8 @@ Flags:
 
 	creds := &loginSource{email: *email, password: *password}
 
-	// A preferences file that cannot be used stops everything but the two
-	// commands that are needed to fix it.
+	// Preferences that cannot be used stop everything but the two commands
+	// that are needed to fix them.
 	prefs, err := loadPreferences()
 	if err != nil && cmd != "prefs" && !*listLoc {
 		die(err)
@@ -162,7 +164,7 @@ Flags:
 		mustAuth(client, creds)
 		cmdCancel(client, *resID, *classID, *force)
 	case "prefs":
-		cmdPrefs(client, prefs, err, *check, *jsonOut)
+		cmdPrefs(client, prefs, err, *check, *envLine, *jsonOut)
 	case "probe":
 		cmdProbe(client, creds, home(), prefs.Start, *jsonOut)
 	default:

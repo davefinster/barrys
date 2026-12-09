@@ -7,6 +7,9 @@
 # the person's preferences. Anywhere else (CLAUDE_CODE_REMOTE unset) it does
 # nothing.
 #
+# It reads the environment's variables: BARRYS_EMAIL and BARRYS_PASSWORD, and
+# BARRYS_PREFS when the preferences are kept there.
+#
 # Whatever this prints goes into the session's context, so it says only
 # whether the login is set and never what it is. It always exits 0: a failed
 # build is reported to the session, not allowed to stop it from starting.
@@ -39,9 +42,12 @@ else
   echo "In a cloud environment that usually means barrysbootcamp.marianatek.com is missing from the environment's allowed domains."
 fi
 
+# Preferences come from preferences.json, or from BARRYS_PREFS in the
+# environment's variables, which is how they last from one session to the next
+# without being committed. They hold no login, so they are printed.
 echo
-if [ -f preferences.json ]; then
-  echo "The person's preferences (preferences.json):"
+if [ -s preferences.json ] || [ -n "$BARRYS_PREFS" ]; then
+  echo "The person's preferences:"
   if [ "$reachable" = yes ]; then
     ./barrys prefs -check 2>&1
   else

@@ -53,6 +53,8 @@ jobs:
           {
             ./barrys -h || true
             ./barrys prefs || true
+            ./barrys prefs -env || true
+            ./barrys prefs -json || true
             ./barrys || true
             ./barrys reservations || true
             ./barrys reservations -v || true
@@ -75,4 +77,24 @@ jobs:
           echo "$out"
           echo "$out" | grep -q "built ./barrys"
           echo "$out" | grep -q "Barry's API does not answer from here"
-          echo "$out" | grep -q "No preferences.json"
+          echo "$out" | grep -q "No preferences"
+          echo "$out" | grep -q "offer to set preferences up"
+      - name: SessionStart hook, with preferences in the environment
+        # The same, as a session that was given BARRYS_PREFS starts: the
+        # preferences are printed, and nobody is asked to set them up again.
+        env:
+          CLAUDE_CODE_REMOTE: "true"
+          CLAUDE_PROJECT_DIR: ${{ github.workspace }}
+          HTTPS_PROXY: http://127.0.0.1:9
+        run: |
+          cp preferences.example.json preferences.json
+          line=$(./barrys prefs -env 2>/dev/null)
+          rm preferences.json
+          case "$line" in BARRYS_PREFS=*) ;; *) echo "prefs -env printed: $line"; exit 1 ;; esac
+          out=$(env "$line" bash .claude/hooks/cloud-session-start.sh)
+          echo "$out"
+          echo "$out" | grep -q 'Preferences  \$BARRYS_PREFS'
+          echo "$out" | grep -q "West Hollywood"
+          if echo "$out" | grep -q "offer to set preferences up"; then
+            echo "asked to set up preferences that are already there"; exit 1
+          fi

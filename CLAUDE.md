@@ -2,8 +2,8 @@
 
 An unofficial Go CLI for Barry's: the class schedule, spot availability,
 booking, moving and cancelling, through the Mariana Tek API behind barrys.com.
-`README.md` is the reference for the commands, the login, the preferences file
-and what has been learned about the API.
+`README.md` is the reference for the commands, the login, the preferences and
+what has been learned about the API.
 
 A session here is one of two kinds, and the request says which:
 
@@ -11,7 +11,8 @@ A session here is one of two kinds, and the request says which:
   booked, or wants a class booked, moved or cancelled. This is most sessions,
   usually a Claude Code cloud session and often from a phone. Follow "Booking
   sessions" and leave the code alone: no edits, commits or pull requests. The
-  one exception is `preferences.json`.
+  one file you may write is `preferences.json`, and it is committed only if
+  the person asks for that.
 - **Changing the code.** Follow "Development".
 
 ## Booking sessions
@@ -45,12 +46,17 @@ straight to Barry's and nowhere else.
 
 ### Preferences
 
-`preferences.json` holds what the person usually wants. `./barrys prefs` prints
-it as the CLI understands it.
+The preferences are what the person usually wants. They come from
+`preferences.json`, or, when there is no file, from `BARRYS_PREFS` in the
+environment, which is how they last from one cloud session to the next
+without being committed. `./barrys prefs` prints them as the CLI understands
+them and says which of the two they came from.
 
-- **No file yet:** offer to set it up, following
+- **None yet:** offer to set them up, following
   `.claude/skills/preferences/SKILL.md`. The same goes when they ask to change
-  a preference, or tell you something that is one.
+  a preference, or tell you something that is one. That file also says how to
+  save them: `./barrys prefs -env` prints one line for the person to add to
+  the environment's variables.
 - **`home_studio`** is the studio of any command you do not give `-location`.
   When they name another studio, find it under `other_studios`, or with
   `./barrys -list-locations`, and pass its ID.
@@ -61,11 +67,11 @@ it as the CLI understands it.
   times, the instructors and classes they like.
 
 Preferences decide what to suggest and what to try first. They are never a
-yes. Whatever the file says, a booking, a move or a cancel waits for the
-person to agree to it in this conversation.
+yes. Whatever they say, a booking, a move or a cancel waits for the person to
+agree to it in this conversation.
 
-Without the file nothing is assumed. If the person has not said which studio,
-ask.
+Without preferences nothing is assumed. If the person has not said which
+studio, ask.
 
 ### Reading: run these freely
 
@@ -78,7 +84,7 @@ ask.
 ./barrys spots -class <id>          the spot map of one class
 ./barrys buy                        packages and memberships for sale
 ./barrys recommend                  the cheapest plan for the account's attendance
-./barrys prefs                      the preferences file as understood; -check compares its studios with Barry's
+./barrys prefs                      the preferences as understood; -check compares their studios with Barry's
 ```
 
 Dates are `YYYY-MM-DD` in the studio's local time. "Today" is the home

@@ -1,11 +1,22 @@
 package main
 
-// Preferences are what the person usually wants, kept in preferences.json so
-// that nobody has to say it again each time: which studio is theirs, where in
-// the room they like to start, and anything else an assistant should keep in
-// mind. The file holds no login and nothing secret.
+// Preferences are what the person usually wants, kept so that nobody has to
+// say it again each time: which studio is theirs, where in the room they like
+// to start, and anything else an assistant should keep in mind. They hold no
+// login and nothing secret.
 //
-// The CLI itself acts on two things in it:
+// They are one JSON document, and it can live in two places:
+//
+//   - preferences.json, in the current directory or beside the program;
+//   - the BARRYS_PREFS environment variable, which holds the same document
+//     encoded onto one line. That is for a cloud session: it starts on a new
+//     machine every time, and the environment's variables are what carries
+//     over. `barrys prefs -env` prints the line.
+//
+// The file wins when both exist, so a session that started from the variable
+// can change a preference by writing the file.
+//
+// The CLI itself acts on two things in the document:
 //
 //   - home_studio is the studio of every command that is not given -location
 //     (the schedule, buy, recommend, probe), and its timezone decides what
@@ -18,6 +29,7 @@ package main
 
 import (
 	"bytes"
+	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -28,7 +40,8 @@ import (
 	"time"
 )
 
-// EnvPrefs names a preferences file to read instead of looking for one.
+// EnvPrefs is the environment variable that holds the preferences themselves,
+// as encodePreferences writes them.
 const EnvPrefs = "BARRYS_PREFS"
 
 const prefsFileName = "preferences.json"
@@ -60,53 +73,106 @@ type Preferences struct {
 	Start []string `json:"start,omitempty"`
 	Notes []string `json:"notes,omitempty"`
 
-	// path is the file the preferences came from, "" when there is none.
-	path string
+	// source is where the preferences came from: a file's path, or envSource.
+	// It is "" when there are none.
+	source string
+	// envIgnored: $BARRYS_PREFS is set as well, and the file won.
+	envIgnored bool
 }
 
-var errNoStudio = errors.New("no studio chosen: pass -location <id> (barrys -list-locations shows every studio), or set home_studio in " + prefsFileName)
+// envSource is how preferences from the environment variable are named.
+const envSource = "$" + EnvPrefs
 
-// prefsPath is the preferences file to read, or "" when there is none:
-// $BARRYS_PREFS, else preferences.json in the current directory, else beside
-// the program. A file named by $BARRYS_PREFS has to exist.
-func prefsPath() (string, error) {
-	if p := os.Getenv(EnvPrefs); p != "" {
-		if _, err := os.Stat(p); err != nil {
-			return "", fmt.Errorf("%s: %w", EnvPrefs, err)
-		}
-		return p, nil
-	}
+var errNoStudio = errors.New("no studio chosen: pass -location <id> (barrys -list-locations shows every studio), or set a home studio in the preferences (barrys prefs)")
+
+// prefsFile is the preferences file to read, or "" when there is none:
+// preferences.json in the current directory, else beside the program.
+//
+// An empty file counts as none. `barrys prefs -json > preferences.json` is
+// how preferences held in the environment get written out to be changed, and
+// the shell creates that file, empty, before this program starts.
+func prefsFile() string {
 	candidates := []string{prefsFileName}
 	if exe, err := os.Executable(); err == nil {
 		candidates = append(candidates, filepath.Join(filepath.Dir(exe), prefsFileName))
 	}
 	for _, p := range candidates {
-		if st, err := os.Stat(p); err == nil && !st.IsDir() {
-			return p, nil
+		if st, err := os.Stat(p); err == nil && !st.IsDir() && st.Size() > 0 {
+			return p
 		}
 	}
-	return "", nil
+	return ""
 }
 
-// loadPreferences reads the preferences file. No file is not an error: the
-// result is then empty, and never nil, so callers need no nil checks. A file
-// that does not parse, has a field this program does not know, or holds a
-// value it cannot use is an error naming the file. A half-read file would
+// loadPreferences reads the preferences: from the file when there is one,
+// else from $BARRYS_PREFS. Neither is not an error: the result is then
+// empty, and never nil, so callers need no nil checks. Preferences that do
+// not parse, have a field this program does not know, or hold a value it
+// cannot use are an error naming where they came from. Half-read ones would
 // send someone to the wrong studio or the wrong spot without a word.
 func loadPreferences() (*Preferences, error) {
-	path, err := prefsPath()
-	if err != nil || path == "" {
-		return &Preferences{}, err
+	env := strings.TrimSpace(os.Getenv(EnvPrefs))
+	if path := prefsFile(); path != "" {
+		b, err := os.ReadFile(path)
+		if err != nil {
+			return &Preferences{}, err
+		}
+		p, err := parsePreferences(b)
+		if err != nil {
+			return &Preferences{source: path}, fmt.Errorf("%s: %w", path, err)
+		}
+		p.source, p.envIgnored = path, env != ""
+		return p, nil
 	}
-	b, err := os.ReadFile(path)
+	if env == "" {
+		return &Preferences{}, nil
+	}
+	p, err := decodePreferences(env)
 	if err != nil {
-		return &Preferences{}, err
+		return &Preferences{source: envSource}, fmt.Errorf("%s: %w", envSource, err)
+	}
+	p.source = envSource
+	return p, nil
+}
+
+// encodePreferences is the document on one line, for an environment
+// variable: compact JSON in unpadded URL-safe base64.
+//
+// It is encoded because the document is full of what a .env file gives
+// meaning to (quotes, spaces, #, $, and the apostrophe in "Barry's"), and
+// nothing says how the place it is pasted into reads those. Letters, digits,
+// - and _ come through anything. It is not encryption, and is not meant as
+// any: `barrys prefs` shows what is in it.
+func encodePreferences(p *Preferences) (string, error) {
+	b, err := json.Marshal(p)
+	if err != nil {
+		return "", err
+	}
+	return base64.RawURLEncoding.EncodeToString(b), nil
+}
+
+// decodePreferences reads the value of $BARRYS_PREFS. It takes what
+// encodePreferences writes, in either base64 alphabet and with or without
+// padding, and also the bare JSON document, for someone who exports the
+// variable by hand in a shell. One pair of quotes around the value is
+// dropped, since some readers of .env files leave them on.
+func decodePreferences(value string) (*Preferences, error) {
+	value = strings.TrimSpace(value)
+	if n := len(value); n >= 2 && (value[0] == '\'' || value[0] == '"') && value[n-1] == value[0] {
+		value = strings.TrimSpace(value[1 : n-1])
+	}
+	if strings.HasPrefix(value, "{") {
+		return parsePreferences([]byte(value))
+	}
+	std := strings.NewReplacer("+", "-", "/", "_").Replace(strings.TrimRight(value, "="))
+	b, err := base64.RawURLEncoding.DecodeString(std)
+	if err != nil {
+		return nil, errors.New("its value is not preferences: it should be the line that `barrys prefs -env` prints, whole")
 	}
 	p, err := parsePreferences(b)
 	if err != nil {
-		return &Preferences{path: path}, fmt.Errorf("%s: %w", path, err)
+		return nil, fmt.Errorf("its value decodes to something that is not preferences (%w): it should be the line that `barrys prefs -env` prints, whole", err)
 	}
-	p.path = path
 	return p, nil
 }
 
@@ -256,18 +322,23 @@ func sameZone(a, b string) bool {
 
 // cmdPrefs prints the preferences as this program understands them. loadErr
 // is what loading them failed with, if it did. With check it also compares
-// the studios with Barry's list, which needs the network and no login. It
-// exits 1 when the file cannot be used or a check fails.
-func cmdPrefs(c *Client, p *Preferences, loadErr error, check, jsonOut bool) {
+// the studios with Barry's list, which needs the network and no login. With
+// envLine it prints only the line that keeps them in an environment's
+// variables. It exits 1 when the preferences cannot be used or a check fails.
+func cmdPrefs(c *Client, p *Preferences, loadErr error, check, envLine, jsonOut bool) {
 	if loadErr != nil {
-		die(fmt.Errorf("%w\nOnly `barrys prefs` and `barrys -list-locations` will run until this is fixed. README.md describes the file, and %s shows a valid one", loadErr, "preferences.example.json"))
+		die(fmt.Errorf("%w\nOnly `barrys prefs` and `barrys -list-locations` will run until this is fixed. README.md, \"Preferences\", describes them, and %s is a valid file", loadErr, "preferences.example.json"))
+	}
+	if envLine {
+		printPrefsEnvLine(p)
+		return
 	}
 	if jsonOut {
 		printPrefsJSON(p)
 	} else {
 		printPrefs(p)
 	}
-	if !check || p.path == "" {
+	if !check || p.source == "" {
 		return
 	}
 	locs, err := c.Locations()
@@ -290,28 +361,47 @@ func cmdPrefs(c *Client, p *Preferences, loadErr error, check, jsonOut bool) {
 	os.Exit(1)
 }
 
+// printPrefsEnvLine prints the preferences as the one line that keeps them
+// in an environment's variables. Only that line goes to stdout, so it can be
+// copied whole.
+func printPrefsEnvLine(p *Preferences) {
+	if p.source == "" {
+		die(fmt.Errorf("there are no preferences to print: write %s first", prefsFileName))
+	}
+	line, err := encodePreferences(p)
+	if err != nil {
+		die(err)
+	}
+	fmt.Printf("%s=%s\n", EnvPrefs, line)
+	fmt.Fprintf(os.Stderr, "\nThis one line holds the preferences from %s. In an environment's variables it replaces any %s line already there, and sessions started after that begin with them.\n", p.source, EnvPrefs)
+}
+
+// printPrefsJSON prints the document itself, so the output is a valid
+// preferences.json whichever place the preferences came from.
 func printPrefsJSON(p *Preferences) {
 	enc := json.NewEncoder(os.Stdout)
 	enc.SetIndent("", "  ")
-	if err := enc.Encode(struct {
-		File string `json:"file"`
-		*Preferences
-		Today      string `json:"today"`
-		TodayBasis string `json:"today_basis"`
-	}{p.path, p, time.Now().Format("2006-01-02"), p.todayBasis()}); err != nil {
+	if err := enc.Encode(p); err != nil {
 		die(err)
 	}
 }
 
 func printPrefs(p *Preferences) {
-	if p.path == "" {
-		fmt.Printf("No %s: looked in the current directory and beside this program.\n", prefsFileName)
-		fmt.Println("Nothing is assumed without it: the schedule, buy and recommend need -location,")
+	if p.source == "" {
+		fmt.Printf("No preferences: there is no %s here, and %s is not set.\n", prefsFileName, envSource)
+		fmt.Println("Nothing is assumed without them: the schedule, buy and recommend need -location,")
 		fmt.Println("and book takes the first free spot unless it is given -spot.")
 		fmt.Printf("Today        %s (%s)\n", time.Now().Format("Mon Jan 2 2006"), p.todayBasis())
 		return
 	}
-	fmt.Printf("Preferences  %s\n", p.path)
+	switch {
+	case p.source == envSource:
+		fmt.Printf("Preferences  %s, in the environment's variables\n", envSource)
+	case p.envIgnored:
+		fmt.Printf("Preferences  %s (%s is set as well, and is not used while this file exists)\n", p.source, envSource)
+	default:
+		fmt.Printf("Preferences  %s\n", p.source)
+	}
 	if p.HomeStudio != nil {
 		fmt.Printf("Home studio  %s\n", p.HomeStudio)
 	} else {

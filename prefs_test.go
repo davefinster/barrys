@@ -1,6 +1,8 @@
 package main
 
 import (
+	"encoding/base64"
+	"encoding/json"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -65,44 +67,121 @@ func TestLoadPreferences(t *testing.T) {
 	dir := t.TempDir()
 	t.Chdir(dir)
 	t.Setenv(EnvPrefs, "")
+	file := filepath.Join(dir, prefsFileName)
+	write := func(content string) {
+		t.Helper()
+		if err := os.WriteFile(file, []byte(content), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	inEnv, err := encodePreferences(&Preferences{HomeStudio: &Studio{ID: "1002"}})
+	if err != nil {
+		t.Fatal(err)
+	}
 
-	// No file anywhere: empty, not nil, no error.
+	// Neither a file nor the variable: empty, not nil, no error.
 	p, err := loadPreferences()
-	if err != nil || p == nil || p.path != "" || p.homeID() != "" {
-		t.Fatalf("no file: %+v, %v", p, err)
+	if err != nil || p == nil || p.source != "" || p.homeID() != "" {
+		t.Fatalf("nothing: %+v, %v", p, err)
 	}
 
-	// preferences.json in the current directory.
-	if err := os.WriteFile(filepath.Join(dir, prefsFileName), []byte(`{"home_studio": {"id": "1001"}}`), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	if p, err = loadPreferences(); err != nil || p.homeID() != "1001" || p.path != prefsFileName {
-		t.Fatalf("current directory: %+v, %v", p, err)
+	// Only the variable.
+	t.Setenv(EnvPrefs, inEnv)
+	if p, err = loadPreferences(); err != nil || p.homeID() != "1002" || p.source != envSource || p.envIgnored {
+		t.Fatalf("the variable: %+v, %v", p, err)
 	}
 
-	// $BARRYS_PREFS wins over it, and has to exist.
-	other := filepath.Join(t.TempDir(), "mine.json")
-	if err := os.WriteFile(other, []byte(`{"home_studio": {"id": "1002"}}`), 0o644); err != nil {
-		t.Fatal(err)
+	// An empty file is what `barrys prefs -json > preferences.json` starts
+	// from: it counts as no file, so the variable is still what is read.
+	write("")
+	if p, err = loadPreferences(); err != nil || p.homeID() != "1002" || p.source != envSource {
+		t.Fatalf("an empty file beside the variable: %+v, %v", p, err)
 	}
-	t.Setenv(EnvPrefs, other)
-	if p, err = loadPreferences(); err != nil || p.homeID() != "1002" {
-		t.Fatalf("%s: %+v, %v", EnvPrefs, p, err)
+
+	// A file wins over the variable, and says the variable is there.
+	write(`{"home_studio": {"id": "1001"}}`)
+	if p, err = loadPreferences(); err != nil || p.homeID() != "1001" || p.source != prefsFileName || !p.envIgnored {
+		t.Fatalf("a file beside the variable: %+v, %v", p, err)
 	}
-	t.Setenv(EnvPrefs, filepath.Join(dir, "missing.json"))
-	if p, err = loadPreferences(); err == nil || p == nil || !strings.Contains(err.Error(), EnvPrefs) {
-		t.Fatalf("a missing %s file: %+v, %v", EnvPrefs, p, err)
+
+	// Only the file.
+	t.Setenv(EnvPrefs, "")
+	if p, err = loadPreferences(); err != nil || p.homeID() != "1001" || p.source != prefsFileName || p.envIgnored {
+		t.Fatalf("the file: %+v, %v", p, err)
 	}
 
 	// A file that cannot be used is an error that names it, with preferences
-	// that are still safe to call.
-	t.Setenv(EnvPrefs, "")
-	if err := os.WriteFile(filepath.Join(dir, prefsFileName), []byte(`{"home": "1001"}`), 0o644); err != nil {
-		t.Fatal(err)
-	}
+	// that are still safe to call. The variable is not fallen back to.
+	write(`{"home": "1001"}`)
+	t.Setenv(EnvPrefs, inEnv)
 	p, err = loadPreferences()
 	if err == nil || !strings.HasPrefix(err.Error(), prefsFileName+": ") || p == nil || p.homeID() != "" {
 		t.Fatalf("a bad file: %+v, %v", p, err)
+	}
+
+	// So is a variable that cannot be used.
+	if err := os.Remove(file); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv(EnvPrefs, "not preferences at all!")
+	p, err = loadPreferences()
+	if err == nil || !strings.HasPrefix(err.Error(), envSource+": ") || !strings.Contains(err.Error(), "barrys prefs -env") || p == nil || p.homeID() != "" {
+		t.Fatalf("a bad variable: %+v, %v", p, err)
+	}
+}
+
+// What `barrys prefs -env` prints has to come back as the same preferences,
+// through whatever a .env reader does to a value.
+func TestPreferencesSurviveTheEnvironment(t *testing.T) {
+	b, err := os.ReadFile("preferences.example.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	want, err := parsePreferences(b)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Everything a .env file gives meaning to, in the one free-text field.
+	want.Notes = append(want.Notes, `Barry's "RUN x LIFT" at 6:10 # not $HOME, not 'RIDE' \ é 🚲`)
+
+	line, err := encodePreferences(want)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Trim(line, "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_") != "" {
+		t.Fatalf("the line has characters a .env reader could give meaning to: %s", line)
+	}
+	doc, _ := json.Marshal(want)
+	padded := base64.StdEncoding.EncodeToString(doc)
+	for name, value := range map[string]string{
+		"as printed":                line,
+		"in double quotes":          `"` + line + `"`,
+		"in single quotes":          "'" + line + "'",
+		"with space around it":      "  " + line + " \n",
+		"padded, in the + / form":   padded,
+		"the bare document":         string(doc),
+		"the bare document, quoted": "'" + string(doc) + "'",
+	} {
+		got, err := decodePreferences(value)
+		if err != nil {
+			t.Errorf("%s: %v", name, err)
+			continue
+		}
+		if back, _ := json.Marshal(got); string(back) != string(doc) {
+			t.Errorf("%s: came back as %s, want %s", name, back, doc)
+		}
+	}
+
+	for name, tc := range map[string]struct{ value, want string }{
+		"cut short":         {line[:len(line)-7], "barrys prefs -env"},
+		"not base64":        {"home studio 1001", "is not preferences"},
+		"base64 of nothing": {base64.RawURLEncoding.EncodeToString([]byte("hello")), "decodes to something that is not preferences"},
+		"a field too many":  {base64.RawURLEncoding.EncodeToString([]byte(`{"home": "1001"}`)), `unknown field "home"`},
+		"bad bare document": {`{"home_studio": {"id": "x"}}`, "not a location ID"},
+	} {
+		if _, err := decodePreferences(tc.value); err == nil || !strings.Contains(err.Error(), tc.want) {
+			t.Errorf("%s: err = %v, want one containing %q", name, err, tc.want)
+		}
 	}
 }
 
