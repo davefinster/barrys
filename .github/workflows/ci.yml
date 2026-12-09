@@ -1,0 +1,78 @@
+# Build, vet and test. The tests talk to a fake of the API on localhost and
+# need no login, so this is safe to run for anyone's pull request.
+#
+# Nothing here runs `barrys probe` or anything else that logs in: on a public
+# repository the logs are public, and they would show an account's
+# memberships and bookings.
+#
+# The trigger is `pull_request`, never `pull_request_target`: the latter runs
+# the base branch's workflows against a fork's code with a writable token.
+name: ci
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+        with:
+          go-version-file: go.mod
+          cache: false # no dependencies, so nothing to cache
+      - name: gofmt
+        run: |
+          unformatted=$(gofmt -l .)
+          if [ -n "$unformatted" ]; then
+            echo "not gofmt'd:"; echo "$unformatted"; exit 1
+          fi
+      - run: go vet ./...
+      - run: go test ./...
+      - run: go build -o barrys .
+      - name: Nothing prints the login
+        # A session's transcript is where output goes, so no command may echo
+        # the login back: not the help text, not an error, not the hook.
+        env:
+          BARRYS_EMAIL: leak-check@example.com
+          BARRYS_PASSWORD: leak-check-password
+          CLAUDE_CODE_REMOTE: "true"
+          CLAUDE_PROJECT_DIR: ${{ github.workspace }}
+          HTTPS_PROXY: http://127.0.0.1:9
+        run: |
+          {
+            ./barrys -h || true
+            ./barrys prefs || true
+            ./barrys || true
+            ./barrys reservations || true
+            ./barrys reservations -v || true
+            bash .claude/hooks/cloud-session-start.sh
+          } > out.txt 2>&1
+          if grep -n "leak-check" out.txt; then
+            echo "the login was printed"; exit 1
+          fi
+      - name: SessionStart hook
+        # What a cloud session runs first. It must exit 0 whatever it finds.
+        # The proxy is a closed port, so the hook's one request to Barry's
+        # fails here: CI never contacts Barry's, and this is the path a
+        # session with a blocked network takes.
+        env:
+          CLAUDE_CODE_REMOTE: "true"
+          CLAUDE_PROJECT_DIR: ${{ github.workspace }}
+          HTTPS_PROXY: http://127.0.0.1:9
+        run: |
+          out=$(bash .claude/hooks/cloud-session-start.sh)
+          echo "$out"
+          echo "$out" | grep -q "built ./barrys"
+          echo "$out" | grep -q "Barry's API does not answer from here"
+          echo "$out" | grep -q "No preferences.json"

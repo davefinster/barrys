@@ -1,0 +1,25 @@
+{
+  "home_studio": {
+    "id": "9595",
+    "name": "West Hollywood",
+    "timezone": "US/Pacific"
+  },
+  "other_studios": [
+    {
+      "id": "9668",
+      "name": "Santa Monica",
+      "timezone": "US/Pacific"
+    }
+  ],
+  "start": [
+    "T-12",
+    "T-14",
+    "Treadmill",
+    "Floor"
+  ],
+  "notes": [
+    "Usually goes on weekday mornings, and needs to be out by 7:30.",
+    "Likes the arms and abs days; skips the leg days.",
+    "Ask before putting them on a waitlist."
+  ]
+}

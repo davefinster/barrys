@@ -1,0 +1,12 @@
+# The locally built binary.
+/barrys
+
+# Claude Code: only what a session needs from the repository is tracked: the
+# shared settings, the hooks they run and the skills. settings.local.json and
+# everything else in there stays out of git.
+.claude/*
+!.claude/settings.json
+!.claude/hooks/
+!.claude/skills/
+
+*.log
