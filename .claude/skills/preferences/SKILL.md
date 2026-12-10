@@ -183,13 +183,17 @@ If they would rather not save them at all, the file still works for the rest
 of this session. Leave it at that: do not edit `.gitignore` or anything else.
 
 **Keeping them in the repository instead.** Some people would rather have
-the file in a repository of their own. Do this only if they ask for it, and
-say first who can read the file there: anyone who can see the repository,
-which is everyone if it is public. Then `git add -f preferences.json` (the
-`-f` is needed because git ignores the file), commit that file alone, and
-push the session's branch. It has to reach the default branch before a new
-session sees it: **Create PR** on the session's changes, then merge it on
-GitHub. Merging is theirs to do unless they ask you to.
+the file in a repository of their own. Do this only if they ask for it. It
+is possible only when the session runs on a repository they can push to.
+Most sessions run on the public repository itself, which nobody's session
+can push to: say so, and point them to `README.md`, "A copy of your own".
+In a copy, say first who can read the file there: anyone who can see the
+repository, which is everyone if it is public. Then
+`git add -f preferences.json` (the `-f` is needed because git ignores the
+file), commit that file alone, and push the session's branch. It has to
+reach the default branch before a new session sees it: **Create PR** on the
+session's changes, then merge it on GitHub. Merging is theirs to do unless
+they ask you to.
 
 ## Changing one later
 

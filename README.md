@@ -23,27 +23,18 @@ You need a Barry's account, a GitHub account, and Claude Code on the web
 ([claude.ai/code](https://claude.ai/code), or the Code tab of the Claude
 mobile app).
 
-### 1. Get your own copy
+You do not need a repository of your own, and nothing has to be installed on
+GitHub. A session runs straight from this repository, and what is yours, your
+login and your preferences, is kept in an environment in your Claude account.
 
-On this repository's GitHub page choose **Use this template**, then **Create a
-new repository**, and make it **Private**.
-
-You want a copy of your own because a session runs the code in the
-repository with your login within reach. It should be code that changes only
-when you change it. Nothing of yours has to go into the copy: your login and
-your preferences are both kept in the environment.
-
-A fork works too and is easier to keep up to date. A fork of a public
-repository is public, which matters only if you choose to commit your
-preferences to it.
-
-### 2. Let Claude see it
+### 1. Connect GitHub
 
 Sign in at [claude.ai/code](https://claude.ai/code) and connect GitHub when it
-asks. Install the Claude GitHub App on your copy: a private repository cannot
-be used without it.
+asks: you sign in at GitHub and approve one request, once. That is what lets
+a session fetch a public repository such as this one. If it goes on to offer
+the Claude GitHub App, choose **Skip**. The app is for private repositories.
 
-### 3. Create an environment
+### 2. Create an environment
 
 The environment is where your login lives. Open the environment selector (the
 first control under the message box), choose **New environment**, and fill it
@@ -66,9 +57,12 @@ Checked from a cloud session on 2026-12-08: the VM had Go 1.26.0, and the
 login, every account read and both dry runs passed with only that one domain
 added.
 
-### 4. Start a session
+### 3. Start a session
 
-Start a session on your copy, in that environment. When it starts, a hook
+Open [claude.ai/code?repositories=davefinster/barrys](https://claude.ai/code?repositories=davefinster/barrys).
+That link opens Claude Code with this repository already chosen. Choose your
+environment in the selector under the message box, and send a first message,
+such as "Check that my Barry's login works". When the session starts, a hook
 builds the CLI and tells Claude whether your login is set, whether Barry's
 answers, and what your preferences are.
 
@@ -125,8 +119,11 @@ there is.
   home.
 
 What you are trusting is Anthropic with the environment, Claude to follow
-`CLAUDE.md`, and the code in your copy, which is short enough to read:
-`client.go` has the login and every request.
+`CLAUDE.md`, and the code in this repository, which is short enough to read:
+`client.go` has the login and every request. A session runs whatever is on
+this repository's `main` branch on the day it starts. If you would rather it
+ran code that changes only when you change it, see
+[A copy of your own](#a-copy-of-your-own).
 
 ### If something does not work
 
@@ -203,7 +200,8 @@ its own, and letters and digits come through untouched. It is encoding, not
 encryption: `barrys prefs` shows what is in it. The bare JSON works in the
 variable too, for instance when you export it yourself in a shell.
 
-If you would rather keep the file in a repository of your own, add it with
+If you would rather keep the file in a repository, that takes
+[a copy of your own](#a-copy-of-your-own). Add the file there with
 `git add -f preferences.json` and commit it. A session started from that
 repository reads the file, and the file wins over the variable.
 
@@ -341,7 +339,28 @@ It needs the login and a studio (`-location`, or the home studio). Its output
 names your memberships and bookings, so do not run it where the output is
 public, such as the Actions log of a public repository.
 
-## Updating your copy
+## A copy of your own
+
+Nothing above needs one. There are two reasons to want one anyway:
+
+- **The code changes only when you change it.** A session on this repository
+  runs whatever is on its `main` branch that day, with your login within
+  reach. A copy stays as it is until you update it.
+- **You can commit to it:** your preferences, if you would rather keep them
+  in a file than in the environment, or changes of your own. A session
+  cannot push to this repository.
+
+On this repository's GitHub page choose **Use this template**, then **Create a
+new repository**. Make it **Private** if your preferences will go in it. A
+private repository can be used only once the
+[Claude GitHub App](https://github.com/apps/claude/installations/new) is
+installed on it. A public one needs nothing. Then start your sessions on the
+copy: choose it in the repository selector under the message box.
+
+A fork works too and is easier to keep up to date. A fork of a public
+repository is always public.
+
+### Updating it
 
 A copy made from the template does not follow this repository. When Barry's
 changes something and a fix lands here, bring it over from a checkout of your
